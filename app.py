@@ -673,19 +673,22 @@ CSS = """
 [data-testid="stHeader"] { background: #54341F; color: #F4E8DA; }
 [data-testid="stHeader"] button, [data-testid="stHeader"] a,
 [data-testid="stHeader"] [data-testid="stIconMaterial"] { color: #F4E8DA; }
+[data-testid="stToolbarActionButtonIcon"] { filter: brightness(0) invert(.92); }
 [data-testid="stMain"] { overflow-x: hidden; }
 [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 3.75rem; }
 
 .kepala {
-    display: flex; align-items: center; gap: 28px;
-    padding: 6px 0 26px; margin-bottom: 28px;
-    background: #54341F; border-bottom: 5px solid #C68A4C;
-    box-shadow: 0 0 0 100vmax #54341F; clip-path: inset(0 -100vmax);
-    border-image: linear-gradient(#C68A4C, #C68A4C) 0 0 1 0 / 0 0 5px 0 / 0 100vmax;
+    position: relative; display: flex; align-items: center; gap: 18px;
+    padding: 0 0 16px; margin-bottom: 20px;
+    background: #54341F; box-shadow: 0 0 0 100vmax #54341F; clip-path: inset(0 -100vmax);
 }
-.kepala img { height: 128px; width: auto; }
-.kepala h1 { color: #FFF8EF; font-size: 2.1rem; font-weight: 600; line-height: 1.25; padding: 0; margin: 0; max-width: 640px; text-wrap: balance; }
-.kepala p { color: #E3CDB6; margin: 8px 0 0; }
+.kepala::after {
+    content: ""; position: absolute; bottom: 0; left: -100vmax; right: -100vmax;
+    height: 4px; background: #C68A4C;
+}
+.kepala img { height: 76px; width: auto; }
+.kepala h1 { color: #FFF8EF; font-size: 1.55rem; font-weight: 600; line-height: 1.25; padding: 0; margin: 0; text-wrap: balance; }
+.kepala p { color: #E3CDB6; font-size: .9rem; margin: 4px 0 0; }
 
 [data-testid="stMain"] h3 { font-size: 1.35rem; font-weight: 600; }
 [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { font-size: 1.05rem; font-weight: 600; }
@@ -705,10 +708,10 @@ CSS = """
 .st-key-ringkasan [data-testid="stColumn"]:nth-child(2) [data-testid="stMetricValue"] { color: #EAB676; }
 
 @media (max-width: 640px) {
-    .kepala { gap: 16px; }
-    .kepala img { height: 84px; }
-    .kepala h1 { font-size: 1.3rem; }
-    .kepala p { font-size: .85rem; }
+    .kepala { gap: 14px; }
+    .kepala img { height: 64px; }
+    .kepala h1 { font-size: 1.1rem; }
+    .kepala p { font-size: .8rem; }
 }
 </style>
 """
