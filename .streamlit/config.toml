@@ -1,0 +1,30 @@
+# Tampilan app: coklat tua, font Poppins
+[theme]
+base = "light"
+primaryColor = "#C68A4C"
+backgroundColor = "#F8F3EC"
+secondaryBackgroundColor = "#F3E9DC"
+textColor = "#33211A"
+linkColor = "#82502C"
+borderColor = "#E0CFBC"
+baseRadius = "10px"
+buttonRadius = "12px"
+showWidgetBorder = true
+font = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+dataframeBorderColor = "#E8DCCD"
+dataframeHeaderBackgroundColor = "#F3E9DC"
+blueBackgroundColor = "#F2E0C6"
+blueTextColor = "#63401A"
+greenBackgroundColor = "#E5ECDA"
+greenTextColor = "#3D5823"
+yellowBackgroundColor = "#FBE8C8"
+yellowTextColor = "#6B4300"
+redBackgroundColor = "#F7DCCF"
+redTextColor = "#8F3618"
+
+[theme.sidebar]
+backgroundColor = "#3B251B"
+secondaryBackgroundColor = "#4A3024"
+textColor = "#F4E8DA"
+primaryColor = "#EAB676"
+borderColor = "#6D4E3C"

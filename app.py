@@ -1,7 +1,9 @@
+import base64
 import io
 import random
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -11,6 +13,10 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 # ─────────────────────────────────────────────
 #  KONSTANTA
 # ─────────────────────────────────────────────
+FOLDER_ASET = Path(__file__).parent / "aset"
+FAVICON     = str(FOLDER_ASET / "favicon_ksn.png")
+LOGO        = FOLDER_ASET / "kesatria.png"
+
 KOLOM_WAJIB_TIM   = ["nrp", "nama ketua", "bidang pkm"]
 KOLOM_WAJIB_DOSEN = ["nama lengkap", "bidang pkm"]
 
@@ -190,9 +196,24 @@ def jam_mulai_dt(sesi_range: str) -> datetime:
     return datetime.strptime(sesi_range.split(" - ")[0].strip(), "%H.%M")
 
 
-def hitung_sisa_jam(sesi_range: str, slot_terpakai: int, semua_slots: list[str]) -> str | None:
+def slot_bentrok(slot_a: str, slot_b: str) -> bool:
+    """True jika dua slot "HH:MM-HH:MM" saling tumpang tindih (bersebelahan tidak dihitung)."""
+    mulai_a, selesai_a = slot_a.split("-")
+    mulai_b, selesai_b = slot_b.split("-")
+    return mulai_a < selesai_b and mulai_b < selesai_a
+
+
+def hitung_sisa_jam(sesi_range: str, slot_terpakai: int, semua_slots: list[str],
+                    indeks_terpakai: set[int] | None = None) -> str | None:
     """Kembalikan string sisa jam, atau None jika semua sudah terpakai."""
     total = len(semua_slots)
+    if indeks_terpakai and max(indeks_terpakai) >= len(indeks_terpakai):
+        # Ada slot kosong di tengah sesi karena dilewati untuk menghindari bentrok
+        akhir  = max(indeks_terpakai)
+        bagian = [semua_slots[i].replace("-", " - ") for i in range(akhir) if i not in indeks_terpakai]
+        if akhir + 1 < total:
+            bagian.append(f"{semua_slots[akhir].split('-')[1]} - {sesi_range.split(' - ', 1)[1].strip()}")
+        return ", ".join(bagian)
     if slot_terpakai >= total:
         return None
     # Sisa: dari jam akhir slot terakhir yang terpakai sampai akhir sesi
@@ -237,7 +258,8 @@ def build_slot_dosen(df_dosen: pd.DataFrame, kolom_hari: dict, durasi: int) -> d
                     {
                         "range":       s["range"],
                         "slots":       s["slots"],
-                        "slot_index":  0,
+                        "slot_index":  0,      # jumlah slot terisi
+                        "terpakai":    set(),  # indeks slot yang terisi
                     }
                     for s in sesi_list
                 ]
@@ -268,13 +290,17 @@ def run_scheduling(
     Greedy FIFO dengan load-balancing:
     - Tim diproses urut FIFO (prioritas pendaftar awal).
     - Dosen diacak lalu diurutkan by sisa kapasitas (load balancing).
+    - Ketua (NRP) yang punya lebih dari satu tim tidak mendapat jam yang tumpang
+      tindih di hari yang sama. Slot yang dilewati tetap bisa diisi tim berikutnya.
     """
     rng   = random.Random(random_seed)
     hasil: list[dict] = []
+    jadwal_ketua: dict[tuple[str, str], list[str]] = {}   # (NRP, hari) -> daftar jam
 
     for _, tim in df_tim.iterrows():
         bidang_tim = str(tim["bidang pkm"]).strip().lower()
         assigned   = False
+        nrp        = str(tim["nrp"]).strip()
 
         kandidat = [
             nama for nama, data in slot_dosen.items()
@@ -291,13 +317,24 @@ def run_scheduling(
             for nama_hari, sesi_list in data["jadwal"].items():
                 if assigned:
                     break
+                jam_ketua = [] if _is_kosong(nrp) else jadwal_ketua.setdefault((nrp, nama_hari), [])
                 for sesi in sesi_list:
                     if sesi["slot_index"] >= maks_per_sesi:
                         continue
-                    if sesi["slot_index"] >= len(sesi["slots"]):
+                    idx = next(
+                        (
+                            i for i, slot in enumerate(sesi["slots"])
+                            if i not in sesi["terpakai"]
+                            and not any(slot_bentrok(slot, j) for j in jam_ketua)
+                        ),
+                        None,
+                    )
+                    if idx is None:
                         continue
-                    jam = sesi["slots"][sesi["slot_index"]]
+                    jam = sesi["slots"][idx]
+                    sesi["terpakai"].add(idx)
                     sesi["slot_index"] += 1
+                    jam_ketua.append(jam)
                     hasil.append(
                         {
                             "Dosen":  nama_dosen,
@@ -514,7 +551,9 @@ def _sheet_dosen_belum_terplot(wb: Workbook, slot_dosen: dict):
     for nama_dosen, data in slot_dosen.items():
         for nama_hari, sesi_list in data["jadwal"].items():
             for sesi in sesi_list:
-                sisa_str = hitung_sisa_jam(sesi["range"], sesi["slot_index"], sesi["slots"])
+                sisa_str = hitung_sisa_jam(
+                    sesi["range"], sesi["slot_index"], sesi["slots"], sesi["terpakai"]
+                )
                 if sisa_str:
                     vals = [no, nama_dosen, nama_hari, sesi["range"],
                             sisa_str, data["lokasi"] or ""]
@@ -604,7 +643,7 @@ def export_excel(
     # Sheet per hari
     for hari in sorted(grouped):
         daftar = [
-            (sesi, dosen, items)
+            (sesi, dosen, sorted(items, key=lambda x: x["Jam"]))
             for dosen, sd in grouped[hari].items()
             for sesi, items in sd.items()
         ]
@@ -624,6 +663,72 @@ def export_excel(
     wb.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+# ─────────────────────────────────────────────
+#  TAMPILAN (warna dasar dan font ada di .streamlit/config.toml)
+# ─────────────────────────────────────────────
+CSS = """
+<style>
+[data-testid="stHeader"] { background: #54341F; color: #F4E8DA; }
+[data-testid="stHeader"] button, [data-testid="stHeader"] a,
+[data-testid="stHeader"] [data-testid="stIconMaterial"] { color: #F4E8DA; }
+[data-testid="stMain"] { overflow-x: hidden; }
+[data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 3.75rem; }
+
+.kepala {
+    display: flex; align-items: center; gap: 28px;
+    padding: 6px 0 26px; margin-bottom: 28px;
+    background: #54341F; border-bottom: 5px solid #C68A4C;
+    box-shadow: 0 0 0 100vmax #54341F; clip-path: inset(0 -100vmax);
+    border-image: linear-gradient(#C68A4C, #C68A4C) 0 0 1 0 / 0 0 5px 0 / 0 100vmax;
+}
+.kepala img { height: 128px; width: auto; }
+.kepala h1 { color: #FFF8EF; font-size: 2.1rem; font-weight: 600; line-height: 1.25; padding: 0; margin: 0; max-width: 640px; text-wrap: balance; }
+.kepala p { color: #E3CDB6; margin: 8px 0 0; }
+
+[data-testid="stMain"] h3 { font-size: 1.35rem; font-weight: 600; }
+[data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { font-size: 1.05rem; font-weight: 600; }
+
+[data-testid="stExpander"] details { background: #FFFDFA; border-color: #E8DCCD; border-radius: 14px; }
+[data-testid="stExpander"] summary { font-weight: 600; }
+[data-testid="stFileUploaderDropzone"] { background: #F3E9DC; border: 1.5px dashed #C4A181; border-radius: 16px; }
+[data-testid="stMetricValue"] { font-weight: 600; }
+
+[data-testid="stBaseButton-primary"] { min-height: 3.1rem; }
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primary"]:hover { color: #2A170D; }
+[data-testid="stBaseButton-primary"] p { font-weight: 600; }
+
+.st-key-ringkasan { background: #54341F; border-radius: 18px; padding: 22px 30px; }
+.st-key-ringkasan [data-testid="stMetricLabel"] { color: #E6D2BD; }
+.st-key-ringkasan [data-testid="stMetricValue"] { color: #FFF8EF; font-size: 2.6rem; }
+.st-key-ringkasan [data-testid="stColumn"]:nth-child(2) [data-testid="stMetricValue"] { color: #EAB676; }
+
+@media (max-width: 640px) {
+    .kepala { gap: 16px; }
+    .kepala img { height: 84px; }
+    .kepala h1 { font-size: 1.3rem; }
+    .kepala p { font-size: .85rem; }
+}
+</style>
+"""
+
+
+def render_kepala():
+    logo = base64.b64encode(LOGO.read_bytes()).decode()
+    st.markdown(
+        CSS
+        + f'<div class="kepala"><img src="data:image/png;base64,{logo}" alt="Logo Kesatria Sepuluh Nopember">'
+        "<div><h1>Sistem Penjadwalan Bimbingan Komunal PKM ITS</h1>"
+        "<p>Penjadwalan otomatis berbasis ketersediaan dosen dan bidang PKM.</p></div></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def warna_status(nilai: str) -> str:
+    if nilai == "Cukup":
+        return "background-color: #E5ECDA; color: #3D5823"
+    return "background-color: #F7DCCF; color: #8F3618"
 
 
 # ─────────────────────────────────────────────
@@ -720,10 +825,13 @@ def render_preview_kapasitas(df_tim: pd.DataFrame, slot_dosen: dict, maks_per_se
             lambda b: kapasitas_bidang.get(b, 0)
         )
         bidang_tim["Status"] = bidang_tim.apply(
-            lambda r: "✅ Cukup" if r["Kapasitas Dosen"] >= r["Jumlah Tim"] else "⚠️ Kurang",
+            lambda r: "Cukup" if r["Kapasitas Dosen"] >= r["Jumlah Tim"] else "Kurang",
             axis=1,
         )
-        st.dataframe(bidang_tim, hide_index=True, use_container_width=True)
+        st.dataframe(
+            bidang_tim.style.map(warna_status, subset=["Status"]),
+            hide_index=True, use_container_width=True,
+        )
 
 
 # ─────────────────────────────────────────────
@@ -732,16 +840,11 @@ def render_preview_kapasitas(df_tim: pd.DataFrame, slot_dosen: dict, maks_per_se
 def main():
     st.set_page_config(
         page_title="Penjadwalan Bimbingan Komunal PKM ITS",
-        page_icon=":calendar:",
+        page_icon=FAVICON,
         layout="wide",
     )
 
-    st.markdown(
-        "<h1 style='font-size:2rem;font-weight:700;margin-bottom:0'>"
-        "Sistem Penjadwalan Bimbingan Komunal PKM ITS</h1>",
-        unsafe_allow_html=True,
-    )
-    st.caption("Penjadwalan otomatis berbasis ketersediaan dosen dan bidang PKM.")
+    render_kepala()
 
     # ── Sidebar ──
     st.sidebar.header("Parameter Penjadwalan")
@@ -869,7 +972,7 @@ def main():
         total_terplot = len(df_hasil)
         total_tidak   = total_tim - total_terplot
 
-        m1, m2, m3 = st.columns(3)
+        m1, m2, m3 = st.container(key="ringkasan").columns(3)
         m1.metric("Total Tim", total_tim)
         m2.metric("Berhasil Terplot", total_terplot)
         m3.metric(
