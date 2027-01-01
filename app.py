@@ -674,17 +674,13 @@ CSS = """
 [data-testid="stHeader"] button, [data-testid="stHeader"] a,
 [data-testid="stHeader"] [data-testid="stIconMaterial"] { color: #F4E8DA; }
 [data-testid="stToolbarActionButtonIcon"] { filter: brightness(0) invert(.92); }
-[data-testid="stMain"] { overflow-x: hidden; }
 [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 3.75rem; }
 
 .kepala {
-    position: relative; display: flex; align-items: center; gap: 18px;
+    display: flex; align-items: center; gap: 18px;
     padding: 0 0 16px; margin-bottom: 20px;
-    background: #54341F; box-shadow: 0 0 0 100vmax #54341F; clip-path: inset(0 -100vmax);
-}
-.kepala::after {
-    content: ""; position: absolute; bottom: 0; left: -100vmax; right: -100vmax;
-    height: 4px; background: #C68A4C;
+    /* Latar selebar layar lewat border-image, tidak memengaruhi area gulir */
+    border-image: linear-gradient(#54341F calc(100% - 4px), #C68A4C 0) fill 0 / 0 / 0 100vmax;
 }
 .kepala img { height: 76px; width: auto; }
 .kepala h1 { color: #FFF8EF; font-size: 1.55rem; font-weight: 600; line-height: 1.25; padding: 0; margin: 0; text-wrap: balance; }
